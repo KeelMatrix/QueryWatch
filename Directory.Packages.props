@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.403" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
     <PackageVersion Include="FluentAssertions" Version="8.11.0" />
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
     <PackageVersion Include="xunit" Version="2.7.1" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
@@ -33,7 +33,7 @@
     <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.12" />
 	<PackageVersion Include="Dapper" Version="2.1.35" />
 	<PackageVersion Include="BenchmarkDotNet" Version="0.13.12" />
-	<PackageVersion Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+	<PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
 	<PackageVersion Include="Npgsql" Version="8.0.6" />
 	<PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.34" />
 	<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="8.0.11" />
