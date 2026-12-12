@@ -3,10 +3,12 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="KeelMatrix.QueryWatch" Version="[0.1.1]" />
-    <PackageVersion Include="KeelMatrix.QueryWatch.EfCore" Version="[0.1.1]" />
+    <PackageVersion Include="KeelMatrix.QueryWatch" Version="[$(Version)]" />
+    <PackageVersion Include="KeelMatrix.QueryWatch.EfCore" Version="[$(Version)]" />
     <PackageVersion Include="KeelMatrix.Redaction" Version="[0.1.0]" />
-    <PackageVersion Include="KeelMatrix.Telemetry" Version="[0.1.1]" />
+    <PackageVersion Include="KeelMatrix.Telemetry" Version="[0.1.1, 0.2.0)" />
+    <!-- The standalone tool ships its own copy of Telemetry. -->
+    <PackageVersion Update="KeelMatrix.Telemetry" Version="[0.1.1]" Condition="'$(MSBuildProjectName)' == 'KeelMatrix.QueryWatch.Cli'" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.403" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
     <PackageVersion Include="FluentAssertions" Version="8.11.0" />

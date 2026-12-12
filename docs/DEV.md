@@ -10,7 +10,8 @@
 - .NET SDK 8.x or newer installed (`dotnet --info` should show a compatible SDK).
 - PowerShell 7+ (`pwsh`) for website package metadata validation; Bash works for the sample scripts too (Linux/macOS).
 - Git (for SourceLink & versioning).
-- `KeelMatrix.Redaction` and `KeelMatrix.Telemetry` 0.1.1 restore from NuGet.org.
+- The core library restores `KeelMatrix.Redaction` 0.1.0 and `KeelMatrix.Telemetry` in `[0.1.1, 0.2.0)` from NuGet.org. The standalone tool bundles Telemetry 0.1.1.
+- The .NET Standard 2.0 core sets a direct minimum of `System.Text.Json` 10.0.16. The .NET 8 core uses framework JSON by default.
 - The sample helper scripts use `./artifacts/packages` only for QueryWatch packages built from this repository.
 - For EF Core tests: nothing extra — they use SQLite in-memory.
 
@@ -64,12 +65,13 @@ dotnet publish tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj 
 > `qwatch` is a first-class public .NET tool and uses the repository release version.
 
 ```bash
-# pack as tool with explicit version (deterministic)
+# pack using the version from Directory.Build.props
 dotnet pack tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj \
-  -c Release -p:Version=0.1.1 -o ./artifacts/packages
+  -c Release -o ./artifacts/packages
 
 # local install (global)
-dotnet tool install -g qwatch --version 0.1.1 --add-source ./artifacts/packages
+version=$(dotnet msbuild tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj -getProperty:PackageVersion)
+dotnet tool install -g qwatch --version "$version" --add-source ./artifacts/packages
 
 # verify
 qwatch --help
@@ -219,8 +221,9 @@ Read more in `bench/BENCHMARKS.md`.
 
 **Pack & install CLI tool**  
 ```powershell
-dotnet pack tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj -c Release -p:Version=0.1.1 -o ./artifacts/packages
-dotnet tool install -g qwatch --version 0.1.1 --add-source ./artifacts/packages
+dotnet pack tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj -c Release -o ./artifacts/packages
+$version = dotnet msbuild tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj -getProperty:PackageVersion
+dotnet tool install -g qwatch --version "$version" --add-source ./artifacts/packages
 ```
 
 **Publish trimmed single‑file**  
