@@ -132,9 +132,9 @@ jobs:
         run: dotnet pack ./src/KeelMatrix.QueryWatch.EfCore/KeelMatrix.QueryWatch.EfCore.csproj --configuration Release --no-build --include-symbols --p:SymbolPackageFormat=snupkg --output ./artifacts/packages
       - name: Pack (qwatch)
         run: dotnet pack ./tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj --configuration Release --no-build --include-symbols --p:SymbolPackageFormat=snupkg --output ./artifacts/packages
-      - name: Check packed library dependencies
+      - name: Test release checks against packed artifacts
         shell: pwsh
-        run: ./build/Test-PackageDependencies.ps1
+        run: ./build/Test-ReleaseChecks.ps1
       - name: Install and smoke-test qwatch package
         shell: bash
         run: |

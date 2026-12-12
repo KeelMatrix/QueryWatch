@@ -23,6 +23,13 @@ The local feed is only for QueryWatch packages built from this repository. Redac
 - **`Test-WebsiteMetadata.ps1`** — Checks that every packable package has one matching repository manifest entry, valid classification tags, canonical source URLs, package README/license/author metadata, and the correct `qwatch` tool type.
   → `build/Test-WebsiteMetadata.ps1`
 
+- **`Test-PackageDependencies.ps1`** checks the packed core and adapter dependency groups. Add `-IncludeTool` to check the standalone tool as well.
+
+- **`Test-ReleaseChecks.ps1`** exercises release validation with the current packages and temporary changelog entries. Run this during development while the changelog is still in draft.
+
+- **`Test-Release.ps1`** checks the proposed tag against the project versions, the latest dated changelog entry, and all three packages and symbol archives. After finalizing the notes and rebuilding the packages from the same commit in `artifacts/packages`, run `pwsh -NoProfile -File build/Test-Release.ps1 -Tag vX.Y.Z` with the intended version. The tag workflow runs the same check before upload and authentication.
+  Use plain `## [X.Y.Z] - YYYY-MM-DD` headings in descending release order. An empty `## [Unreleased]` section may precede the release. Give each category in the release at least one bullet describing a change. Review the notes for accuracy before tagging.
+
 - **`Get-CodeScanningAlerts.ps1`** — Fetches GitHub code scanning alerts for a repository, categorizes them, and writes raw, categorized, and summary JSON outputs under `build/artifacts/security` by default.  
   → `build/Get-CodeScanningAlerts.ps1`
 

@@ -24,16 +24,6 @@ jobs:
         shell: pwsh
         run: ./build/Test-WebsiteMetadata.ps1
 
-      - name: Validate release tag
-        id: release-version
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}"
-          if ($tag -notmatch '^v(?<version>\d+\.\d+\.\d+)$') {
-            throw "Malformed release tag '$tag'. Expected vX.Y.Z."
-          }
-          "version=$($Matches.version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
@@ -43,7 +33,7 @@ jobs:
         run: dotnet restore KeelMatrix.QueryWatch.sln --configfile NuGet.config --no-cache --force
 
       - name: Build Release
-        run: dotnet build KeelMatrix.QueryWatch.sln --configuration Release --no-restore -p:Version=${{ steps.release-version.outputs.version }}
+        run: dotnet build KeelMatrix.QueryWatch.sln --configuration Release --no-restore
 
       - name: Test (exclude provider smoke tests)
         run: >
@@ -54,32 +44,23 @@ jobs:
         run: >
           dotnet pack src/KeelMatrix.QueryWatch/KeelMatrix.QueryWatch.csproj
           --configuration Release --no-build --include-symbols --p:SymbolPackageFormat=snupkg
-          -p:Version=${{ steps.release-version.outputs.version }} --output ./artifacts/packages
+          --output ./artifacts/packages
 
       - name: Pack KeelMatrix.QueryWatch.EfCore
         run: >
           dotnet pack src/KeelMatrix.QueryWatch.EfCore/KeelMatrix.QueryWatch.EfCore.csproj
           --configuration Release --no-build --include-symbols --p:SymbolPackageFormat=snupkg
-          -p:Version=${{ steps.release-version.outputs.version }} --output ./artifacts/packages
+          --output ./artifacts/packages
 
       - name: Pack qwatch
         run: >
           dotnet pack tools/KeelMatrix.QueryWatch.Cli/KeelMatrix.QueryWatch.Cli.csproj
           --configuration Release --no-build --include-symbols --p:SymbolPackageFormat=snupkg
-          -p:Version=${{ steps.release-version.outputs.version }} --output ./artifacts/packages
+          --output ./artifacts/packages
 
-      - name: Validate release artifacts
+      - name: Validate release tag, changelog and packed artifacts
         shell: pwsh
-        run: |
-          $expected = @(
-            "KeelMatrix.QueryWatch.${{ steps.release-version.outputs.version }}.nupkg",
-            "KeelMatrix.QueryWatch.EfCore.${{ steps.release-version.outputs.version }}.nupkg",
-            "qwatch.${{ steps.release-version.outputs.version }}.nupkg"
-          )
-          $actual = @(Get-ChildItem ./artifacts/packages -Filter *.nupkg | Select-Object -ExpandProperty Name | Sort-Object)
-          if ((Compare-Object $expected $actual) -ne $null) {
-            throw "Unexpected release package set. Expected: $($expected -join ', '). Actual: $($actual -join ', ')."
-          }
+        run: ./build/Test-Release.ps1 -Tag $env:GITHUB_REF_NAME
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
