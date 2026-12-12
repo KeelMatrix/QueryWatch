@@ -108,6 +108,8 @@ jobs:
   package-and-analyze:
     needs: [test, smoke-tests]
     runs-on: ubuntu-latest
+    env:
+      NUGET_PACKAGES: ${{ github.workspace }}/artifacts/nuget-cache
     steps:
       - uses: actions/checkout@v7
       - name: Set up .NET

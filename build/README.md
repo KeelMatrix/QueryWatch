@@ -25,9 +25,13 @@ The local feed is only for QueryWatch packages built from this repository. Redac
 
 - **`Test-PackageDependencies.ps1`** checks the packed core and adapter dependency groups. Add `-IncludeTool` to check the standalone tool as well.
 
-- **`Test-ReleaseChecks.ps1`** exercises release validation with the current packages and temporary changelog entries. Run this during development while the changelog is still in draft.
+- **`Test-ReleaseChecks.ps1`** exercises release validation with temporary changelog entries and altered package fixtures. Run this after packing during development while the changelog is still in draft.
 
-- **`Test-Release.ps1`** checks the proposed tag against the project versions, the latest dated changelog entry, and all three packages and symbol archives. After finalizing the notes and rebuilding the packages from the same commit in `artifacts/packages`, run `pwsh -NoProfile -File build/Test-Release.ps1 -Tag vX.Y.Z` with the intended version. The tag workflow runs the same check before upload and authentication.
+- **`Test-Release.ps1`** checks the proposed tag against the project versions and one visible, finalized entry for the latest version. Use a plain `## [X.Y.Z] - YYYY-MM-DD` heading and a list of changes under each category. An empty `[Unreleased]` section may precede it. Comments and code examples cannot supply the heading. A draft or hold in the introduction or the entry blocks release.
+
+  From a clean checkout, restore from NuGet.org with an empty `NUGET_PACKAGES` directory. Build in Release and pack all three projects with symbols into `artifacts/packages`. Keep the build outputs in place. The check compares each packed library, tool file and symbol with its matching output and verifies the bundled Telemetry DLL against the public 0.1.1 .NET 8 SHA-256. When changing the tool pin, verify the new DLL against NuGet.org and update the digest with the dependency check.
+
+  After finalizing the notes, run `pwsh -NoProfile -File build/Test-Release.ps1 -Tag vX.Y.Z` with the intended version. The tag workflow runs the same check before upload and authentication.
   Use plain `## [X.Y.Z] - YYYY-MM-DD` headings in descending release order. An empty `## [Unreleased]` section may precede the release. Give each category in the release at least one bullet describing a change. Review the notes for accuracy before tagging.
 
 - **`Get-CodeScanningAlerts.ps1`** — Fetches GitHub code scanning alerts for a repository, categorizes them, and writes raw, categorized, and summary JSON outputs under `build/artifacts/security` by default.  

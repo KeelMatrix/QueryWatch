@@ -14,6 +14,8 @@ env:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      NUGET_PACKAGES: ${{ github.workspace }}/artifacts/nuget-cache
     permissions:
       id-token: write
       contents: write

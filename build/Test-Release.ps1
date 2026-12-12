@@ -6,9 +6,39 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
+function Get-ReleaseText([string] $Markdown) {
+    $text = [Net.WebUtility]::HtmlDecode($Markdown) -replace '<[^>]*>|[`*_~]', ''
+    $text.Trim()
+}
+
+function Assert-NoReleaseHold([string] $Text) {
+    # A named standard is not a release status. A date alone never exempts a draft.
+    $bareHold = $Text -match '(?m)^\W*hold\b'
+    $text = $Text -replace '\s+', ' ' -replace '\bJSON Schema Draft (2019-09|2020-12)\b', 'JSON Schema'
+    if ($bareHold -or $text -match '\b(planned|draft|unreleased|unpublished|pending|TBD|TODO|TBA|coming soon)\b' -or
+        $text -match '\b(do not (release|publish)|on hold|not (yet )?(ready|released|published|available|for (release|publication)))\b' -or
+        $text -match '\b(status|release)\W+hold\b|\bhold (the )?(release|publication|publishing)\b|\bhold\W*$') {
+        throw 'Expected finalized changelog notes without a release hold.'
+    }
+}
+
 function Assert-ReleaseNotes([string] $Version) {
+    # Use top-level Markdown headings as boundaries. Examples in code blocks
+    # and HTML comments must never open or close a release section.
+    $notes = Get-Content -Raw -LiteralPath $ChangelogPath
+    if (!$notes) { throw 'Empty changelog.' }
+    $starts = @(foreach ($block in (ConvertFrom-Markdown -InputObject $notes).Tokens) {
+        if ($block.Level -eq 2) { $block.Span.Start }
+    })
+    $starts += $notes.Length
+    $comments = '(?s)<!--.*?(?:-->|\z)'
+    Assert-NoReleaseHold (Get-ReleaseText ($notes.Substring(0, $starts[0]) -replace $comments, ''))
+    $sections = @(for ($i = 0; $i -lt $starts.Count - 1; $i++) {
+        $section = $notes.Substring($starts[$i], $starts[$i + 1] - $starts[$i])
+        if ($section -notmatch '^##[ \t]+') { throw 'Expected plain changelog headings.' }
+        $section.Substring($Matches[0].Length) -replace $comments, ''
+    })
     # Only an empty Unreleased heading may precede the latest release.
-    $sections = @((Get-Content -Raw -LiteralPath $ChangelogPath) -split '(?m)^ {0,3}##[ \t]+' | Select-Object -Skip 1)
     if ($sections.Count -and $sections[0].Trim() -eq '[Unreleased]') {
         $sections = @($sections | Select-Object -Skip 1)
     }
@@ -36,11 +66,9 @@ function Assert-ReleaseNotes([string] $Version) {
             throw 'Expected a list of changes in each changelog category.'
         }
         foreach ($item in $parts | Select-Object -Skip 1) {
-            $text = [Net.WebUtility]::HtmlDecode($item) -replace '(?s)<!--.*?-->|<[^>]*>|[`*_~]', ''
-            $text = ($text -replace '\s+', ' ').Trim()
-            if ($text -notmatch '\p{L}' -or $text -match '^(none|n/?a|no changes?|placeholder)\W*$' -or
-                $text -match '\b(planned|draft(?! [0-9]{4}-[0-9]{2}\b)|unreleased|unpublished|pending|TBD|TODO|TBA|coming soon)\b' -or
-                $text -match '\b(do not (release|publish)|on hold|not (yet )?(ready|released|published|available|for (release|publication)))\b') {
+            $text = Get-ReleaseText $item
+            Assert-NoReleaseHold $text
+            if ($text -notmatch '\p{L}' -or $text -match '^(none|n/?a|no\s+changes?|placeholder)\W*$') {
                 throw "Expected finalized changelog notes for $Version."
             }
         }
@@ -78,28 +106,60 @@ if (Compare-Object $expected $actual -CaseSensitive) {
 
 & "$PSScriptRoot/Test-PackageDependencies.ps1" -PackageDirectory $PackageDirectory -Version $version -IncludeTool
 
-function Assert-Assembly($Entry, [string] $Name, [string] $Version) {
-    # Read PE metadata without loading package code into the validator process.
-    $file = [IO.Path]::GetTempFileName()
-    try {
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($Entry, $file, $true)
-        $assembly = [Reflection.AssemblyName]::GetAssemblyName($file)
-        $fileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($file).FileVersion
-        if ($assembly.Name -cne $Name -or $assembly.Version.ToString() -ne "$version.0" -or $fileVersion -ne "$version.0") {
-            throw "Unexpected assembly or file version for $($Entry.FullName). Got $assembly and file version $fileVersion."
+function Assert-Payload($Archive, $Files, [string] $Name, [string] $Version) {
+    $assets = @($Archive.Entries | Where-Object FullName -match '^(lib|tools|ref|runtimes)[/\\]|\.(dll|pdb)$')
+    if ($assets.Count -ne $Files.Count -or (Compare-Object @($Files.Keys) $assets.FullName -CaseSensitive)) {
+        throw "Unexpected payload for $Name. Expected $($Files.Keys). Found $($assets.FullName)."
+    }
+    foreach ($entry in $assets) {
+        $file = $Files[$entry.FullName]
+        $stream = $entry.Open()
+        try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+        finally { $stream.Dispose() }
+        # Verify the public net8.0 DLL independently of the local restore cache.
+        if ($entry.Name -ceq 'KeelMatrix.Telemetry.dll' -and
+            $hash -ne '727C5F657148A4CDC2B99776AE600606E56AB9C837BA644B675A6B91C69B3367') {
+            throw 'Expected the NuGet.org KeelMatrix.Telemetry 0.1.1 net8.0 payload.'
+        }
+        if (!$entry.Length -or $hash -ne (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) {
+            throw "Packed payload $($entry.FullName) does not match $file."
+        }
+        if ($entry.Name -ceq "$Name.dll") {
+            $assembly = [Reflection.AssemblyName]::GetAssemblyName($file)
+            $fileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($file).FileVersion
+            if ($assembly.Name -cne $Name -or $assembly.Version.ToString() -ne "$Version.0" -or $fileVersion -ne "$Version.0") {
+                throw "Unexpected assembly or file version for $($entry.FullName). Got $assembly and file version $fileVersion."
+            }
         }
     }
-    finally { Remove-Item -LiteralPath $file }
 }
 
 $commit = git -C $root rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or !$commit) { throw 'Cannot determine release commit.' }
 foreach ($id in $projects.Keys) {
     $name = [IO.Path]::GetFileNameWithoutExtension($projects[$id])
-    $folders = switch ($id) {
-        'KeelMatrix.QueryWatch' { 'lib/net8.0'; 'lib/netstandard2.0' }
-        'KeelMatrix.QueryWatch.EfCore' { 'lib/net8.0' }
-        'qwatch' { 'tools/net8.0/any' }
+    $projectDir = Split-Path -Parent (Join-Path $root $projects[$id])
+    $bin = "$projectDir/bin/Release"
+    $primary = @{}
+    $symbols = @{}
+    if ($id -eq 'qwatch') {
+        $folder = 'tools/net8.0/any'
+        foreach ($file in "$name.dll", "$name.pdb", "$name.runtimeconfig.json", 'KeelMatrix.Telemetry.dll') {
+            $primary["$folder/$file"] = "$bin/net8.0/$file"
+        }
+        # Tool packing generates a publish-specific dependency file.
+        $primary["$folder/$name.deps.json"] = "$bin/net8.0/publish/$name.deps.json"
+        $primary["$folder/DotnetToolSettings.xml"] = "$projectDir/obj/DotnetToolSettings.xml"
+        $symbols["$folder/$name.pdb"] = "$bin/net8.0/$name.pdb"
+    }
+    else {
+        $targets = @('net8.0')
+        if ($id -eq 'KeelMatrix.QueryWatch') { $targets += 'netstandard2.0' }
+        foreach ($target in $targets) {
+            $primary["lib/$target/$name.dll"] = "$bin/$target/$name.dll"
+            $primary["lib/$target/$name.xml"] = "$bin/$target/$name.xml"
+            $symbols["lib/$target/$name.pdb"] = "$bin/$target/$name.pdb"
+        }
     }
     foreach ($extension in 'nupkg', 'snupkg') {
         $path = Join-Path $PackageDirectory "$id.$version.$extension"
@@ -109,12 +169,8 @@ foreach ($id in $projects.Keys) {
             if ($metadata.repository.commit -ne $commit) {
                 throw "Expected $id $version at $commit in $path."
             }
-            $asset = if ($extension -eq 'nupkg') { 'dll' } else { 'pdb' }
-            foreach ($folder in $folders) {
-                $entries = @($archive.Entries | Where-Object FullName -eq "$folder/$name.$asset")
-                if ($entries.Count -ne 1 -or !$entries[0].Length) { throw "Expected one $folder/$name.$asset in $path." }
-                if ($asset -eq 'dll') { Assert-Assembly $entries[0] $name $version }
-            }
+            $files = if ($extension -eq 'nupkg') { $primary } else { $symbols }
+            Assert-Payload $archive $files $name $version
         }
         finally { $archive.Dispose() }
     }

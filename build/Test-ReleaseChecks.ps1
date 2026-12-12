@@ -18,7 +18,7 @@ $notes = Join-Path $temp.FullName 'CHANGELOG.md'
 try {
     $date = [datetime]::UtcNow.ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)
     $final = "## [$version] - $date`n`n### Changed`n`n- Updated dependencies."
-    Set-Content $notes "## [Unreleased]`n`n$final`n`n### Fixed`n- Fixed report generation.`n`n## [$($version)0] - $date`n"
+    Set-Content $notes "# Changelog`n<!-- maintenance notes -->`n## [Unreleased]`n`n$final`n- Supports JSON Schema Draft 2020-12.`n`n### Fixed`n- Fixed report generation.`n`n## [$($version)0] - $date`n"
     & $check -Tag $tag -ChangelogPath $notes -PackageDirectory $PackageDirectory
     $next = [version]$version
     $nextTag = "v$($next.Major).$($next.Minor).$($next.Build + 1)"
@@ -27,6 +27,22 @@ try {
     }
     foreach ($invalid in @(
         '## [Unreleased]'
+        "<!--`n$final`n-->`n`n## [0.0.1] - $date"
+        "~~~markdown`n$final`n~~~"
+        "## [$version] - $date`n`n~~~`n### Changed`n- Updated dependencies.`n~~~"
+        "$final`n- Status: HOLD"
+        "$final`n- Status: Draft 2026-12-12"
+        "$final`n- **Status:**`n  _HOLD_"
+        "$final`n- Status:`n  **Draft 2020-12**"
+        "$final`n- HOLD RELEASE"
+        "$final **HOLD**"
+        "$final`n- Draft $date"
+        "**DO NOT**`nRELEASE $version`n`n$final"
+        "Status: _HOLD_`n`n$final"
+        "# Changelog`n`n**HOLD**`n`n$final"
+        "$final`n`n### Fixed`n- Fixed exports.`n  Release status: **HOLD**"
+        $final.Replace('Updated dependencies.', "<!--`n- Valid text.`n-->")
+        $final.Replace('### Changed', "<!--`n### Changed`n-->")
         "## [Unreleased]`n`n- Planned changes.`n`n$final"
         "## [$version] - $date"
         "$final`n`n$final"
@@ -105,6 +121,51 @@ try {
         Assert-Rejected 'group' { & $dependencies -PackageDirectory $temp.FullName -IncludeTool }
         Write-Manifest $id $manifests[$id]
     }
+    # Exercise the real validation entry point with a single changed asset.
+    # Build disposable archives from just the manifests and runtime/symbol files.
+    $fixtures = $temp.CreateSubdirectory('payload').FullName
+    Set-Content $notes $final
+    function Write-Fixture([string] $Package, [string] $Asset, [string] $Replacement) {
+        $source = [IO.Compression.ZipFile]::OpenRead((Join-Path $PackageDirectory $Package))
+        $path = Join-Path $fixtures $Package
+        try {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+            $zip = [IO.Compression.ZipFile]::Open($path, 'Create')
+            try {
+                foreach ($entry in $source.Entries) {
+                    if ($entry.FullName -notmatch '^lib/|^tools/|\.nuspec$') { continue }
+                    if ($entry.FullName -eq $Asset) {
+                        if ($Replacement) {
+                            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Replacement, $Asset)
+                        }
+                        continue
+                    }
+                    $inputStream = $entry.Open()
+                    $outputStream = $zip.CreateEntry($entry.FullName).Open()
+                    try { $inputStream.CopyTo($outputStream) }
+                    finally { $inputStream.Dispose(); $outputStream.Dispose() }
+                }
+            }
+            finally { $zip.Dispose() }
+        }
+        finally { $source.Dispose() }
+    }
+    foreach ($package in Get-ChildItem -LiteralPath $PackageDirectory -File) { Write-Fixture $package.Name }
+    $validate = { & $check -Tag $tag -ChangelogPath $notes -PackageDirectory $fixtures }
+    & $validate
+    function Assert-BadAsset([string] $Package, [string] $Asset, [string] $Replacement) {
+        Write-Fixture $Package $Asset $Replacement
+        Assert-Rejected 'payload' $validate
+        Write-Fixture $Package
+    }
+    $standard = "$PSScriptRoot/../src/$core/bin/Release/netstandard2.0"
+    $adapterBin = "$PSScriptRoot/../src/$adapter/bin/Release/net8.0"
+    $telemetry = 'tools/net8.0/any/KeelMatrix.Telemetry.dll'
+    Assert-BadAsset "qwatch.$version.nupkg" $telemetry
+    Assert-BadAsset "qwatch.$version.nupkg" $telemetry "$adapterBin/$adapter.dll"
+    Assert-BadAsset "$core.$version.nupkg" "lib/net8.0/$core.dll" "$standard/$core.dll"
+    Assert-BadAsset "$core.$version.snupkg" "lib/net8.0/$core.pdb" "$adapterBin/$adapter.pdb"
+    Assert-BadAsset "qwatch.$version.snupkg" "tools/net8.0/any/$core.Cli.pdb" "$standard/$core.pdb"
     Write-Host 'Release checks passed.'
 }
 finally { $temp.Delete($true) }

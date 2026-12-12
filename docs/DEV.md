@@ -77,7 +77,7 @@ dotnet tool install -g qwatch --version "$version" --add-source ./artifacts/pack
 qwatch --help
 ```
 
-- Pass the release version explicitly when producing release packages.
+- Keep the release version in `Directory.Build.props` when packing. Follow the [release checks](../build/README.md) to validate the tag, notes and packages against the same build.
 
 ---
 
