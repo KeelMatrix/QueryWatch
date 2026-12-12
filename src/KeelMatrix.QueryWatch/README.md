@@ -14,7 +14,7 @@ Use this package when you want to:
 dotnet add package KeelMatrix.QueryWatch
 ```
 
-The .NET Standard 2.0 build requires `System.Text.Json` 10.0.16 or later. The .NET 8 build uses framework JSON by default. Both accept `KeelMatrix.Telemetry` 0.1.x starting at 0.1.1.
+QueryWatch 0.1.2 accepts `KeelMatrix.Telemetry` in `[0.1.1, 0.2.0)` on both targets. Its .NET Standard 2.0 build requires `System.Text.Json` 10.0.16 or later. Its .NET 8 build uses framework JSON by default.
 
 If you also reference `KeelMatrix.QueryWatch.EfCore`, keep both packages at the same version.
 

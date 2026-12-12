@@ -49,9 +49,16 @@ dotnet add package KeelMatrix.Redaction
 
 The EF Core adapter requires the same version of the core package. Update both references together if your project lists both.
 
-The core library uses `KeelMatrix.Redaction` 0.1.0 and accepts `KeelMatrix.Telemetry` 0.1.x starting at 0.1.1. The .NET Standard 2.0 build requires `System.Text.Json` 10.0.16 or later. The .NET 8 build uses the framework library by default.
+With NuGet.org as your package source, these commands install QueryWatch 0.1.1.
 
-Install the public CI tool:
+| QueryWatch core | `KeelMatrix.Telemetry` on both targets | `System.Text.Json` minimum on .NET Standard 2.0 |
+| --- | --- | --- |
+| 0.1.1 (published) | Exactly 0.1.1 | 10.0.12 |
+| 0.1.2 (unreleased) | `[0.1.1, 0.2.0)` | 10.0.16 |
+
+Both versions require exactly `KeelMatrix.Redaction` 0.1.0. On .NET 8, both use framework JSON by default.
+
+The standalone `qwatch` tool bundles its own copy of Telemetry. Install it separately.
 
 ```bash
 dotnet tool install --global qwatch
