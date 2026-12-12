@@ -1,18 +1,24 @@
 param(
     [string] $PackageDirectory = "$PSScriptRoot/../artifacts/packages",
-    [string] $Version = ([xml](Get-Content -Raw "$PSScriptRoot/../Directory.Build.props")).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+    [string] $Version = ([xml](Get-Content -Raw "$PSScriptRoot/../Directory.Build.props")).SelectSingleNode('/Project/PropertyGroup/Version').InnerText,
+    [switch] $IncludeTool
 )
 $ErrorActionPreference = 'Stop'
+$central = [xml](Get-Content -Raw "$PSScriptRoot/../Directory.Packages.props")
+
+function Get-CentralVersion([string] $Id) {
+    $item = $central.SelectSingleNode("/Project/ItemGroup/PackageVersion[@Include='$Id']")
+    if (!$item.Version) { throw "Missing central version for $Id." }
+    $item.Version
+}
 
 function Read-PackageGroups([string] $Id) {
     $path = Join-Path $PackageDirectory "$Id.$Version.nupkg"
     $archive = [IO.Compression.ZipFile]::OpenRead($path)
     try {
-        $reader = [IO.StreamReader]::new($archive.GetEntry("$Id.nuspec").Open())
-        try { $metadata = ([xml]$reader.ReadToEnd()).package.metadata }
-        finally { $reader.Dispose() }
-        if ($metadata.id -ne $Id -or $metadata.version -ne $Version) {
-            throw "Unexpected package identity in $path"
+        $metadata = & "$PSScriptRoot/Read-PackageManifest.ps1" $archive $Id $Version
+        if (@($metadata.dependencies).Count -ne 1 -or $metadata.dependencies.dependency) {
+            throw "Expected grouped dependencies for $Id."
         }
         $metadata.dependencies.group
     }
@@ -41,6 +47,11 @@ if ($net8[0].dependency.id -contains 'System.Text.Json') {
 }
 foreach ($group in $core) {
     Assert-Dependency $group 'KeelMatrix.Telemetry' '[0.1.1, 0.2.0)'
+    Assert-Dependency $group 'KeelMatrix.Redaction' (Get-CentralVersion 'KeelMatrix.Redaction')
+}
+Assert-Dependency $standard[0] 'System.Text.Json' (Get-CentralVersion 'System.Text.Json')
+if ($standard[0].dependency.Count -ne 3 -or $net8[0].dependency.Count -ne 2) {
+    throw 'Unexpected core dependency.'
 }
 
 $adapter = @(Read-PackageGroups 'KeelMatrix.QueryWatch.EfCore')
@@ -48,7 +59,17 @@ if ($adapter.Count -ne 1 -or $adapter[0].targetFramework -ne 'net8.0') {
     throw 'Expected one .NET 8 adapter group.'
 }
 Assert-Dependency $adapter[0] 'KeelMatrix.QueryWatch' "[$Version]"
-if ($adapter[0].dependency.id -contains 'System.Text.Json' -or $adapter[0].dependency.id -contains 'KeelMatrix.Telemetry') {
-    throw 'The adapter must leave JSON and Telemetry dependencies to the core.'
+foreach ($id in 'Microsoft.EntityFrameworkCore', 'Microsoft.EntityFrameworkCore.Relational', 'Microsoft.Extensions.Caching.Memory') {
+    Assert-Dependency $adapter[0] $id (Get-CentralVersion $id)
+}
+if ($adapter[0].dependency.Count -ne 4) { throw 'Unexpected adapter dependency.' }
+
+if ($IncludeTool) {
+    $tool = @(Read-PackageGroups 'qwatch')
+    if ($tool.Count -ne 1 -or $tool[0].targetFramework -ne 'net8.0') {
+        throw 'Expected only Telemetry in the .NET 8 tool group.'
+    }
+    Assert-Dependency $tool[0] 'KeelMatrix.Telemetry' '[0.1.1]'
+    if (@($tool[0].dependency).Count -ne 1) { throw 'Unexpected tool dependency.' }
 }
 Write-Host "Verified QueryWatch $Version core and EF Core dependencies."
