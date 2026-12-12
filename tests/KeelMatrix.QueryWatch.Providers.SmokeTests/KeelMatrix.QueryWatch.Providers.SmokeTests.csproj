@@ -37,5 +37,6 @@
     <PackageReference Include="Azure.Identity" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Identity.Client" PrivateAssets="all" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
+    <PackageReference Include="System.Text.Json" PrivateAssets="all" />
   </ItemGroup>
 </Project>
