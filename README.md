@@ -47,12 +47,14 @@ Optional redaction helpers:
 dotnet add package KeelMatrix.Redaction
 ```
 
-QueryWatch restores `KeelMatrix.Redaction` and `KeelMatrix.Telemetry` 0.1.1 from NuGet.org. The sample helper uses a local feed only for QueryWatch packages built from this repository.
+The EF Core adapter requires the same version of the core package. Update both references together if your project lists both.
+
+The core library uses `KeelMatrix.Redaction` 0.1.0 and accepts `KeelMatrix.Telemetry` 0.1.x starting at 0.1.1. The .NET Standard 2.0 build requires `System.Text.Json` 10.0.16 or later. The .NET 8 build uses the framework library by default.
 
 Install the public CI tool:
 
 ```bash
-dotnet tool install --global qwatch --version 0.1.1
+dotnet tool install --global qwatch
 ```
 
 ## 5-Minute Quick Start

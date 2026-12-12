@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The core library accepts compatible `KeelMatrix.Telemetry` patches from 0.1.1 up to, but excluding, 0.2.0.
+- The .NET 8 adapter requires the matching core version and now uses EF Core 8.0.34 and `Microsoft.Extensions.Caching.Memory` 10.0.14 as minimums.
+
 ### Security
 
-- Updated the non-packable provider smoke tests to MySqlConnector `2.6.1` and pinned System.Security.Cryptography.Pkcs to `8.0.2`, resolving GHSA-473q-m89c-ghf8, GHSA-846f-f764-76mx, and GHSA-2fmv-rv2c-59x7. Shipping package dependencies are unchanged.
+- Raised the .NET Standard 2.0 core minimum for `System.Text.Json` from 10.0.12 to 10.0.16.
+- Updated the non-packable provider smoke tests to MySqlConnector `2.6.1` and System.Security.Cryptography.Pkcs `10.0.16`, resolving GHSA-473q-m89c-ghf8, GHSA-846f-f764-76mx, and GHSA-2fmv-rv2c-59x7.
 
 ## [0.1.1] - 2026-09-23
 

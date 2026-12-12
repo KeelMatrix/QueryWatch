@@ -13,6 +13,8 @@ dotnet add package KeelMatrix.QueryWatch
 dotnet add package KeelMatrix.QueryWatch.EfCore
 ```
 
+The adapter requires exactly the matching version of `KeelMatrix.QueryWatch`. If you reference both packages directly, update them together. The adapter targets .NET 8 and uses the core library's Telemetry dependency.
+
 ## Quick Example
 
 ```csharp
