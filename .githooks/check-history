@@ -10,7 +10,33 @@ if [ "$#" -eq 0 ]; then
 elif [ "$#" -eq 2 ]; then
   start=$1
   end=$2
-  if [ -z "$start" ] || [ "$start" = '0000000000000000000000000000000000000000' ]; then
+  zero=0000000000000000000000000000000000000000
+  if [ "${EVENT_NAME:-}" = push ]; then
+    for revision in "$start" "$end"; do
+      if [ "${#revision}" -ne 40 ] || ! printf '%s\n' "$revision" | LC_ALL=C grep -Eq '^[0-9a-f]{40}$'; then
+        printf '%s\n' 'Expected full push object IDs.' >&2
+        exit 2
+      fi
+    done
+
+    git rev-parse --verify "$end^{commit}" >/dev/null
+    if [ "$start" != "$zero" ]; then
+      # A force push can leave the previous tip outside the checkout.
+      type=$(printf '%s\n' "$start" | git cat-file --batch-check='%(objecttype)')
+      if [ "$type" = "$start missing" ]; then
+        shallow=$(git rev-parse --is-shallow-repository)
+        if [ "$shallow" != false ]; then
+          printf '%s\n' 'Full history required when the previous tip is missing.' >&2
+          exit 1
+        fi
+        printf '%s\n' 'Previous tip unavailable. Checking all reachable commits.' >&2
+        start=
+      else
+        git rev-parse --verify "$start^{commit}" >/dev/null
+      fi
+    fi
+  fi
+  if [ -z "$start" ] || [ "$start" = "$zero" ]; then
     commits=$(git rev-list "$end")
   else
     commits=$(git rev-list "$start..$end")
