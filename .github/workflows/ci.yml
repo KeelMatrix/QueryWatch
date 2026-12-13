@@ -154,8 +154,12 @@ jobs:
           overwrite: true
       - name: Verify formatting
         run: dotnet format --verify-no-changes
+      - name: Test audit and benchmark checks
+        shell: pwsh
+        run: ./build/Test-CiChecks.ps1
       - name: Check for vulnerable dependencies
-        run: dotnet list KeelMatrix.QueryWatch.sln package --vulnerable --include-transitive
+        shell: pwsh
+        run: ./build/Test-DependencyAudit.ps1
   perf-bench:
     if: (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.actor != 'dependabot[bot]'
     needs: test
@@ -165,11 +169,10 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # original pieces, but 1 per shard
-          - { name: jwt-core,      filter: "*Jwt*ciOi*" }
-          - { name: phone-long,    filter: "*Phone*0958*" }
-          - { name: email-simple,  filter: "*Email*(Sample:*user@example.com*)" }
-          - { name: email-long,    filter: "*Email*(Sample:*@domain.co.uk*)" }
+          - { name: threads-1-2, threads: '1,2' }
+          - { name: threads-4,   threads: '4' }
+          - { name: threads-8,   threads: '8' }
+          - { name: threads-16,  threads: '16' }
   
     steps:
       - uses: actions/checkout@v7
@@ -178,26 +181,20 @@ jobs:
       - name: Run perf benchmarks (${{ matrix.shard.name }})
         shell: pwsh
         run: >
-          pwsh -NoProfile -File bench/Run-Benchmarks.ps1
+          ./bench/Run-Benchmarks.ps1
           -Job Short
-          -Filter "${{ matrix.shard.filter }}"
+          -Threads ${{ matrix.shard.threads }}
           -MaxStdevPct 12
           -Ci
           -CoolDownSec 0
   
       - name: Upload benchmark artifacts (${{ matrix.shard.name }})
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: perf-benchmarks-${{ matrix.shard.name }}
-          path: artifacts/benchmarks
+          path: artifacts/benchmarks/*/*/results/*-report*
           if-no-files-found: error
-  
-      - name: Publish benchmark summary to PR (${{ matrix.shard.name }})
-        shell: pwsh
-        run: |
-          $f = Get-ChildItem "artifacts/benchmarks/*/SUMMARY.md" -ErrorAction SilentlyContinue |
-               Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if ($f) { Get-Content $f.FullName | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
 
 # --- Optional companion gates (disabled by default) ---
 # - name: Unrecorded HTTP Call gate

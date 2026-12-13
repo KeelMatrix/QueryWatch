@@ -162,16 +162,16 @@ dotnet run --project tools/KeelMatrix.QueryWatch.Cli -- \
 
 ---
 
-## 8) Benchmarks (perf guardrails for redactors)
+## 8) QueryWatch record throughput
 
-- Script: `bench/Run-Benchmarks.ps1` (CI‑aware; exports CSV/JSON/MD/HTML into `artifacts/benchmarks/<ts>/`).
+The [CI workflow](../.github/workflows/ci.yml) checks measurement variability for both record-throughput methods. Run all thread counts locally with the same Short job and limit.
 
 ```powershell
 # Quick local perf check
 pwsh -NoProfile -File bench/Run-Benchmarks.ps1 -Job Short -MaxStdevPct 12 -Ci -CoolDownSec 0
 ```
 
-Read more in `bench/BENCHMARKS.md`.
+See the [benchmark guide](../bench/README.md) for individual jobs and exported reports.
 
 ---
 
@@ -182,9 +182,10 @@ Read more in `bench/BENCHMARKS.md`.
   dotnet format --verify-no-changes
   ```
 
-- **Vuln scan** (package advisories):
-  ```bash
-  dotnet list KeelMatrix.QueryWatch.sln package --vulnerable
+- **Dependency audit** checks direct and transitive packages in every solution project. Both push and scheduled checks fail on findings or an incomplete scan.
+  ```powershell
+  dotnet restore KeelMatrix.QueryWatch.sln --configfile NuGet.config
+  pwsh -NoProfile -File build/Test-DependencyAudit.ps1
   ```
 
 - **Release packing** (mirrors CI steps for packable projects):

@@ -1,7 +1,7 @@
 # Benchmarks
 
 This folder contains all **performance benchmarks** for the QueryWatch repo.  
-We use [BenchmarkDotNet](https://benchmarkdotnet.org/) to validate perf regressions in QueryWatch-specific components.
+We use [BenchmarkDotNet](https://benchmarkdotnet.org/) to compare the production lock and list with an alternative concurrent queue. Each thread records 2,000 events with SQL text capture disabled.
 
 ---
 
@@ -16,7 +16,7 @@ pwsh -NoProfile -File bench/Run-Benchmarks.ps1
 This will:
 
 - Discover all `*.Benchmarks.csproj` under `bench/` (the same folder as this file).
-- Build and run them in **Release** for `.NET 8.0` (override with `-Framework net9.0`, etc.).
+- Build and run them in **Release** for `.NET 8.0`.
 - Export CSV / JSON / Markdown reports into `artifacts/benchmarks/<timestamp>/` at the repo root.
 
 ---
@@ -39,10 +39,10 @@ This will:
   -CoolDownSec 0
   ```
 
-- **Run only the record-throughput benchmark class:**
+- **Run one CI group:**
 
   ```powershell
-  pwsh -NoProfile -File bench/Run-Benchmarks.ps1 -Filter *RecordThroughputBench*
+  ./bench/Run-Benchmarks.ps1 -Threads 1,2 -Job Short -MaxStdevPct 12 -Ci
   ```
 
 - **Use a shorter job (for quick iteration):**
@@ -51,7 +51,7 @@ This will:
   pwsh -NoProfile -File bench/Run-Benchmarks.ps1 -Job Short
   ```
 
-- **Check for noisy results (fail if StdDev > 8%):**
+- **Check for noisy results (fail if StdDev / Mean exceeds 8%):**
 
   ```powershell
   pwsh -NoProfile -File bench/Run-Benchmarks.ps1 -MaxStdevPct 8
@@ -65,12 +65,18 @@ This will:
 
 ---
 
+## CI checks
+
+The [CI workflow](../.github/workflows/ci.yml) runs both methods in four Short jobs covering 1 and 2 threads together, then 4, 8 and 16 threads separately. Each CSV row must have a positive mean and a nonnegative standard deviation. The check compares the two durations in the same units before rounding the displayed percentage. A ratio above 12% fails the job. Exactly 12% passes.
+
+A failed command, no matching cases, missing measurements or invalid reports also fail the check. The workflow publishes the measured rows in the job summary and uploads the underlying reports, including results that exceed the limit.
+
 ## Artifacts
 
 Each run creates a timestamped directory under:
 
 ```
-artifacts/benchmarks/<timestamp>/<ProjectName>/
+artifacts/benchmarks/<timestamp>/<ProjectName>/results/
 ```
 
 Contents include:
@@ -84,6 +90,5 @@ Contents include:
 
 ## Notes
 
-- BenchmarkDotNet artifacts are also cached in `BenchmarkDotNet.Artifacts/`, but for reproducible results, prefer the `artifacts/benchmarks` exports.  
-- If you add new benchmark projects in `bench/`, name them `*.Benchmarks.csproj` and the script will pick them up automatically.  
-- The `bench/Run-Benchmarks.ps1` script is CI-ready. Hook it into GitHub Actions or your pipeline to catch regressions.
+- Use `-Ci` to write `SUMMARY.md` in the timestamped directory and skip the local cooldown.
+- Use `-Filter` to select individual methods or `-Threads` to require both methods for each specified thread count.

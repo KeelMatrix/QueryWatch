@@ -11,8 +11,6 @@ namespace KeelMatrix.QueryWatch.Benchmarks {
     [MemoryDiagnoser]
 #if DEBUG
     [SimpleJob(warmupCount: 1, iterationCount: 2)]
-#else
-    [SimpleJob] // default job in Release
 #endif
     public class RecordThroughputBench {
         [Params(1, 2, 4, 8, 16)]

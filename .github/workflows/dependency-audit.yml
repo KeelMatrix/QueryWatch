@@ -20,15 +20,5 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore KeelMatrix.QueryWatch.sln --configfile NuGet.config
       - name: Check for vulnerable dependencies
-        shell: bash
-        run: |
-          set -o pipefail
-          report="$(dotnet list KeelMatrix.QueryWatch.sln package --vulnerable --include-transitive 2>&1)"
-          status=$?
-          printf '%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$status" -ne 0 ]; then
-            exit "$status"
-          fi
-          if printf '%s\n' "$report" | grep -Eiq 'has the following vulnerable package'; then
-            exit 1
-          fi
+        shell: pwsh
+        run: ./build/Test-DependencyAudit.ps1
