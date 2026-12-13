@@ -6,15 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-13
+
 ### Changed
 
-- The core library accepts compatible `KeelMatrix.Telemetry` patches from 0.1.1 up to, but excluding, 0.2.0.
-- The .NET 8 adapter requires the matching core version and now uses EF Core 8.0.34 and `Microsoft.Extensions.Caching.Memory` 10.0.14 as minimums.
-
-### Security
-
-- Raised the .NET Standard 2.0 core minimum for `System.Text.Json` from 10.0.12 to 10.0.16.
-- Updated the non-packable provider smoke tests to MySqlConnector `2.6.1` and System.Security.Cryptography.Pkcs `10.0.16`, resolving GHSA-473q-m89c-ghf8, GHSA-846f-f764-76mx, and GHSA-2fmv-rv2c-59x7.
+- The .NET Standard 2.0 core raises the minimum `System.Text.Json` version from 10.0.12 to 10.0.16. The .NET 8 core still uses framework JSON by default.
+- Both core builds now accept `KeelMatrix.Telemetry` 0.1.x starting at 0.1.1 instead of requiring exactly 0.1.1. The standalone `qwatch` tool still bundles 0.1.1.
+- `KeelMatrix.QueryWatch.EfCore` 0.1.2 requires exactly `KeelMatrix.QueryWatch` 0.1.2. The adapter now requires EF Core and EF Core Relational 8.0.34 or later and `Microsoft.Extensions.Caching.Memory` 10.0.14 or later.
+- If you use HookReplay and QueryWatch together at 0.1.0, upgrade both to 0.1.2 in the same restore, including `KeelMatrix.QueryWatch.EfCore` if installed. Refresh any NuGet lock files.
 
 ## [0.1.1] - 2026-09-23
 
