@@ -6,7 +6,7 @@
 .PARAMETER Threads
   Run both record-throughput methods for the specified thread counts.
 .PARAMETER MaxStdevPct
-  Fail when any StdDev/Mean exceeds this percentage. Zero disables the limit.
+  Check StdDev/Mean using full JSON statistics before display rounding. Zero disables the limit.
 .PARAMETER ArtifactsRoot
   Destination relative to the repository root, or an absolute path.
 .PARAMETER Ci
@@ -28,7 +28,12 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-function ConvertTo-Nanoseconds([string]$value) {
+$methods = @{
+    LockList = "'lock[List] + copy-on-complete (production)'"
+    ConcurrentQueueSnapshot = "'ConcurrentQueue + snapshot (alternative)'"
+}
+
+function Assert-DisplayedDuration([string]$value, [decimal]$nanoseconds, [switch]$Positive) {
     # BenchmarkDotNet's invariant CSV quotes values with thousands separators.
     if ($value -cnotmatch '^([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(\.[0-9]+)?\s*(ns|us|μs|µs|ms|s)$') {
         throw "Invalid benchmark duration '$value'."
@@ -39,17 +44,76 @@ function ConvertTo-Nanoseconds([string]$value) {
         's'  { 1000000000 }
         default { 1000 }
     }
-    return [decimal]::Parse($Matches[1] + $Matches[2], [cultureinfo]::InvariantCulture) * $factor
+    $displayed = [decimal]::Parse($Matches[1] + $Matches[2], [cultureinfo]::InvariantCulture)
+    # Check that the statistic could have produced this cell at its printed
+    # precision. Neither the cell nor its precision enters the limit check.
+    $digits = ([string]$Matches[2]).TrimStart('.').Length
+    $unit = [decimal]::Parse("1e-$digits", [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture) * $factor
+    if (($Positive -and $displayed -le 0) -or [math]::Abs($displayed * $factor - $nanoseconds) * 2 -gt $unit) {
+        throw "Benchmark duration '$value' does not match $nanoseconds ns."
+    }
+}
+
+function Assert-UniqueProperties($element) {
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($property in $element.EnumerateObject()) {
+        if (!$names.Add($property.Name)) { throw "Duplicate benchmark field $($property.Name)." }
+    }
+}
+
+function Read-BenchmarkStatistics($path) {
+    # GetDecimal reads the JSON number directly, without a double conversion.
+    $document = [Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($path))
+    try {
+        Assert-UniqueProperties $document.RootElement
+        $results = [hashtable]::new([StringComparer]::Ordinal)
+        foreach ($item in $document.RootElement.GetProperty('Benchmarks').EnumerateArray()) {
+            Assert-UniqueProperties $item
+            $method = $item.GetProperty('Method').GetString()
+            $title = $item.GetProperty('MethodTitle').GetString()
+            $parameters = $item.GetProperty('Parameters').GetString()
+            if ($methods.Keys -cnotcontains $method -or $methods[$method] -cne $title -or
+                $item.GetProperty('Namespace').GetString() -cne 'KeelMatrix.QueryWatch.Benchmarks' -or
+                $item.GetProperty('Type').GetString() -cne 'RecordThroughputBench' -or
+                $parameters -cnotmatch '^Threads=([0-9]+)&EventsPerThread=2000$') {
+                throw "Unexpected benchmark identity in $path."
+            }
+            $n = $Matches[1]
+            $name = "KeelMatrix.QueryWatch.Benchmarks.RecordThroughputBench.$method(Threads: $n, EventsPerThread: 2000)"
+            $short = "RecordThroughputBench.${title}: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [Threads=$n, EventsPerThread=2000]"
+            if ($item.GetProperty('FullName').GetString() -cne $name -or
+                ($Job -eq 'Short' -and $item.GetProperty('DisplayInfo').GetString() -cne $short)) {
+                throw "Mismatched benchmark or job for $name."
+            }
+            $stats = $item.GetProperty('Statistics')
+            Assert-UniqueProperties $stats
+            $count = $stats.GetProperty('N').GetInt32()
+            $samples = $stats.GetProperty('OriginalValues')
+            if ($count -lt 1 -or ($Job -eq 'Short' -and $count -ne 3) -or $samples.GetArrayLength() -ne $count) {
+                throw "Incomplete measurements for $name."
+            }
+            foreach ($sample in $samples.EnumerateArray()) {
+                if ($sample.GetDecimal() -lt 0) { throw "Negative measurement for $name." }
+            }
+            $mean = $stats.GetProperty('Mean').GetDecimal()
+            $deviation = $stats.GetProperty('StandardDeviation').GetDecimal()
+            if ($mean -le 0 -or $deviation -lt 0) { throw "Invalid statistics for $title in $path." }
+            $results.Add("$title|$parameters", @{ Mean = $mean; StdDev = $deviation })
+        }
+        return $results
+    } finally {
+        $document.Dispose()
+    }
 }
 
 function Read-BenchmarkReport($path) {
+    $statistics = Read-BenchmarkStatistics ($path -creplace '\.csv$', '-full-compressed.json')
     $parser = [Microsoft.VisualBasic.FileIO.TextFieldParser]::new($path)
     try {
         $parser.SetDelimiters(',')
         $columns = $parser.ReadFields()
-        $required = @('Method','Job','Mean','StdDev')
+        $required = @('Method','Job','Mean','StdDev','Threads','EventsPerThread')
         if ($Job -eq 'Short') { $required += 'IterationCount','LaunchCount','WarmupCount' }
-        if ($Threads) { $required += 'Threads','EventsPerThread' }
         foreach ($name in $required) {
             if (@($columns -ceq $name).Count -ne 1) { throw "Missing or duplicate $name in $path." }
         }
@@ -71,9 +135,13 @@ function Read-BenchmarkReport($path) {
                 $case += " (Threads=$($row.Threads), EventsPerThread=$($row.EventsPerThread))"
                 if (!$expected.Remove($case)) { throw "Unexpected or duplicate benchmark $case." }
             }
-            $mean = ConvertTo-Nanoseconds $row.Mean
-            $stdDev = ConvertTo-Nanoseconds $row.StdDev
-            if ($mean -le 0) { throw "Expected a positive mean for $case." }
+            $key = "$($row.Method)|Threads=$($row.Threads)&EventsPerThread=$($row.EventsPerThread)"
+            if (!$statistics.ContainsKey($key)) { throw "Missing JSON statistics for $case." }
+            $mean = $statistics[$key].Mean
+            $stdDev = $statistics[$key].StdDev
+            $statistics.Remove($key)
+            Assert-DisplayedDuration $row.Mean $mean -Positive
+            Assert-DisplayedDuration $row.StdDev $stdDev
             $exceeded = $MaxStdevPct -gt 0 -and $stdDev * 100 -gt $mean * $MaxStdevPct
             $pct = ($stdDev * 100 / $mean).ToString('0.00####', [cultureinfo]::InvariantCulture)
             [pscustomobject]@{
@@ -83,6 +151,7 @@ function Read-BenchmarkReport($path) {
             $count++
         }
         if (!$count) { throw "No measurements in $path." }
+        if ($statistics.Count) { throw "Unmatched JSON statistics for $path." }
     } finally {
         $parser.Dispose()
     }
@@ -96,7 +165,7 @@ $filters = @($Filter)
 $expected = [Collections.Generic.HashSet[string]]::new()
 if ($Threads) {
     $filters = foreach ($n in $Threads) {
-        foreach ($method in "'lock[List] + copy-on-complete (production)'", "'ConcurrentQueue + snapshot (alternative)'") {
+        foreach ($method in $methods.Values) {
             [void]$expected.Add("$method (Threads=$n, EventsPerThread=2000)")
         }
         "*RecordThroughputBench.*(Threads: $n, EventsPerThread: 2000)"
@@ -120,6 +189,8 @@ $rows = foreach ($project in $projects) {
     }
     $files = @(Get-ChildItem -LiteralPath "$destination/results" -File -Filter '*-report.csv')
     if (!$files.Count) { throw "No benchmark CSV reports in $destination." }
+    $jsonFiles = @(Get-ChildItem -LiteralPath "$destination/results" -File -Filter '*-report-full-compressed.json')
+    if ($jsonFiles.Count -ne $files.Count) { throw "Expected a full JSON report per CSV in $destination." }
     foreach ($file in $files) {
         Write-Host "Checking $($file.FullName)"
         Read-BenchmarkReport $file.FullName

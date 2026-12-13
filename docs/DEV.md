@@ -164,7 +164,7 @@ dotnet run --project tools/KeelMatrix.QueryWatch.Cli -- \
 
 ## 8) QueryWatch record throughput
 
-The [CI workflow](../.github/workflows/ci.yml) checks measurement variability for both record-throughput methods. Run all thread counts locally with the same Short job and limit.
+The [CI workflow](../.github/workflows/ci.yml) checks measurement variability for both record-throughput methods using the unrounded statistics in each full JSON report. Run all thread counts locally with the same Short job and limit.
 
 ```powershell
 # Quick local perf check

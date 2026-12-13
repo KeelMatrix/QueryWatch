@@ -68,6 +68,30 @@ function Test-Audit {
 }
 
 function Test-Benchmarks($directory) {
+    function New-Measurement($method, $title, $mean, $deviation) {
+        @{
+            Namespace = 'KeelMatrix.QueryWatch.Benchmarks'
+            Type = 'RecordThroughputBench'
+            Method = $method
+            MethodTitle = $title
+            Parameters = 'Threads=2&EventsPerThread=2000'
+            FullName = "KeelMatrix.QueryWatch.Benchmarks.RecordThroughputBench.$method(Threads: 2, EventsPerThread: 2000)"
+            DisplayInfo = "RecordThroughputBench.${title}: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3) [Threads=2, EventsPerThread=2000]"
+            Statistics = @{
+                N = 3
+                OriginalValues = @(($mean - $deviation), $mean, ($mean + $deviation))
+                Mean = $mean
+                StandardDeviation = $deviation
+            }
+        }
+    }
+    function New-Report($mean, $deviation) {
+        # The exporters need not list cases in the same order.
+        @{ Benchmarks = @(
+            New-Measurement ConcurrentQueueSnapshot "'ConcurrentQueue + snapshot (alternative)'" $mean $deviation
+            New-Measurement LockList "'lock[List] + copy-on-complete (production)'" 100 0
+        ) } | ConvertTo-Json -Depth 5 -Compress
+    }
     $header = 'Method,Job,IterationCount,LaunchCount,WarmupCount,Threads,EventsPerThread,Mean,StdDev'
     $lock = "'lock[List] + copy-on-complete (production)',ShortRun,3,1,3,2,2000"
     $queue = "'ConcurrentQueue + snapshot (alternative)',ShortRun,3,1,3,2,2000"
@@ -86,26 +110,38 @@ function Test-Benchmarks($directory) {
             Set-Content "$results/SUMMARY.md" 'No results'
         } else {
             Set-Content "$results/bench-report.csv" $csv
+            if ($null -ne $json) { Set-Content "$results/bench-report-full-compressed.json" $json }
         }
     }
     $run = {
         & "$PSScriptRoot/../bench/Run-Benchmarks.ps1" -ArtifactsRoot $directory -Ci -Threads 2 -Job Short -MaxStdevPct 12 -CoolDownSec 0
     }
     $csv = $good
+    $json = New-Report 100 12
     Assert-Status 'At 12%' 0 $run
+    # CSV cells, unrounded mean and sample deviation in ns, expected script exit.
     foreach ($test in @(
-        ,@('477.0 us,123.74 us', 4)
-        ,@('576.8 μs,116.39 µs', 4)
-        ,@('"1,155.1 μs",138.612 us', 0)
-        ,@('"1,155.1 μs",138.613 us', 4)
-        ,@('1 ms,119999 ns', 0)
-        ,@('1 ms,120001 ns', 4)
-        ,@('1 s,120 ms', 0)
-        ,@('1 s,121 ms', 4)
+        ,@('250.0 μs,30.00 μs', 250000, 30004, 4)
+        ,@('250.0 μs,30.00 μs', 250000, 30000, 0)
+        ,@('250.0 μs,30.00 μs', 250000, 29999, 0)
+        ,@('250.0 μs,30.01 μs', 250049, 30005.5, 0)
+        ,@('250.0 μs,30.01 μs', 250046.875, 30005.625, 0)
+        ,@('250.0 μs,30.01 μs', 250000, 30010, 4)
+        ,@('477.0 us,123.74 us', 477000, 123740, 4)
+        ,@('576.8 μs,116.39 µs', 576800, 116390, 4)
+        ,@('"1,155.1 μs",138.612 us', 1155100, 138612, 0)
+        ,@('"1,155.1 μs",138.613 us', 1155100, 138613, 4)
+        ,@('1 ms,119999 ns', 1000000, 119999, 0)
+        ,@('1 ms,120001 ns', 1000000, 120001, 4)
+        ,@('1 s,120 ms', 1000000000, 120000000, 0)
+        ,@('1 s,120 ms', 1000000000, 120000001, 4)
+        ,@('1 s,121 ms', 1000000000, 121000000, 4)
     )) {
         $csv = @($header, $good[1], "$queue,$($test[0])")
-        Assert-Status $test[0] $test[1] $run
+        $json = New-Report $test[1] $test[2]
+        Assert-Status "$($test[0]) from $($test[1]) ± $($test[2]) ns" $test[3] $run
     }
+    $json = New-Report 100 12
     foreach ($invalid in '0 ns,0 ns', '-1 ns,0 ns', '1 ns,-1 ns', 'NA,NA', '1 ns,', '1 ns,NaN',
         '5,2', '1 ms,1 kg', '"1,2.3 us",1 us', '1,155.1 us,1 us', '"12 us,1 us') {
         $csv = @($header, $good[1], "$queue,$invalid")
@@ -127,6 +163,43 @@ function Test-Benchmarks($directory) {
         Assert-Status 'Missing or invalid benchmark results' 1 $run
     }
     $csv = $good
+    $valid = New-Report 100 12
+    foreach ($json in $null, '', '{', '{}', '{"Benchmarks":[]}', '[]', "$valid{}") {
+        Assert-Status 'Missing or malformed full JSON' 1 $run
+    }
+    foreach ($key in 'Method','MethodTitle','Namespace','Type','FullName','Parameters','DisplayInfo','Statistics') {
+        $report = $valid | ConvertFrom-Json
+        $report.Benchmarks[0].$key = 'Other'
+        $json = $report | ConvertTo-Json -Depth 5
+        Assert-Status "Mismatched JSON $key" 1 $run
+    }
+    foreach ($field in 'N','OriginalValues','Mean','StandardDeviation') {
+        $report = $valid | ConvertFrom-Json -AsHashtable
+        $report.Benchmarks[0].Statistics.Remove($field)
+        $json = $report | ConvertTo-Json -Depth 5
+        Assert-Status "Missing JSON $field" 1 $run
+    }
+    foreach ($invalidNumber in 'null','false','[]','"12"','"NaN"','NaN','"Infinity"','1e500','-1') {
+        foreach ($field in 'Mean','StandardDeviation') {
+            $json = $valid -creplace ('"{0}":\d+' -f $field), ('"{0}":{1}' -f $field, $invalidNumber)
+            Assert-Status "Invalid $field $invalidNumber" 1 $run
+        }
+    }
+    $items = ($valid | ConvertFrom-Json).Benchmarks
+    foreach ($json in @(
+        ($valid.Replace('"Mean":100', '"Mean":0'))
+        ($valid.Replace('"Mean":100', '"Mean":100,"Mean":100'))
+        ($valid.Replace('"StandardDeviation":12', '"StandardDeviation":12,"StandardDeviation":12'))
+        ($valid.Replace('"N":3', '"N":2'))
+        ($valid.Replace('"OriginalValues":[88,100,112]', '"OriginalValues":[88,100]'))
+        (New-Report 200 12)
+        (New-Report 100 11)
+        (@{ Benchmarks = @($items[0]) } | ConvertTo-Json -Depth 5)
+        (@{ Benchmarks = $items + $items[1] } | ConvertTo-Json -Depth 5)
+    )) {
+        Assert-Status 'Incomplete, duplicate or inconsistent JSON' 1 $run
+    }
+    $json = $valid
     $nativeStatus = 37
     Assert-Status 'Runner failure with valid report' 37 $run
 }
