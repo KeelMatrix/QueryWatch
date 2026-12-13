@@ -69,7 +69,9 @@ This will:
 
 The [CI workflow](../.github/workflows/ci.yml) runs both methods in four Short jobs covering 1 and 2 threads together, then 4, 8 and 16 threads separately. A standard deviation above 12% of the mean fails the job. Exactly 12% passes.
 
-The runner matches each CSV row to one result in the paired `-report-full-compressed.json` file by method and parameters. It checks the job settings, sample count and displayed durations. The mean must be positive and the standard deviation nonnegative. Both the limit check and the summary percentage use the unrounded JSON statistics in nanoseconds. The CSV durations are rounded for display, so dividing them can give a different percentage.
+The runner matches each CSV row to one result in the paired `-report-full-compressed.json` file by method and parameters. For Short runs, the three workload results per case must agree with the original samples in nanoseconds per operation. The runner recomputes the mean and sample standard deviation and rejects conflicting statistics. The mean must be positive.
+
+CSV `Mean`, `StdDev` and `Error` must match the JSON mean, sample standard deviation and confidence interval margin at the displayed precision. BenchmarkDotNet can omit the `StdDev` column when all cases have zero deviation. Both the limit check and the summary percentage use the unrounded JSON statistics. Dividing rounded CSV values can give a different percentage.
 
 A failed command, no matching cases, missing measurements or invalid reports also fail the check. The workflow publishes the measured rows in the job summary and uploads the underlying reports, including results that exceed the limit.
 
