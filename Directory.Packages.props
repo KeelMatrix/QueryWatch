@@ -11,7 +11,7 @@
     <PackageVersion Update="KeelMatrix.Telemetry" Version="[0.1.1]" Condition="'$(MSBuildProjectName)' == 'KeelMatrix.QueryWatch.Cli'" />
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.403" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="3.3.4" />
-    <PackageVersion Include="FluentAssertions" Version="8.11.0" />
+    <PackageVersion Include="FluentAssertions" Version="8.12.1" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageVersion Include="xunit" Version="2.7.1" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
